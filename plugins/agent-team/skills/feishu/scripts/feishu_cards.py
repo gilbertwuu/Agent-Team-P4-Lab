@@ -89,7 +89,7 @@ def digest(data, issue, images):
         heading = "**"+name+"**  "+grey("· "+count)
         blocks = []
         if items:
-            heading += "\n" + safe(items[-1]["title"])
+            heading += "\n" + safe(items[0]["title"])
         else:
             blocks.append(md("本期没有可单列的已核实更新。"))
         for rank, item in enumerate(items, 1):
