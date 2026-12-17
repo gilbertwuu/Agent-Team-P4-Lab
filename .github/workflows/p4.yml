@@ -1,7 +1,7 @@
 name: Single issue maintenance acceptance
 on:
-  issues:
-    types: [opened]
+  issue_comment:
+    types: [created]
 permissions: {}
 jobs:
   process:
@@ -12,6 +12,7 @@ jobs:
       github.event.issue.user.id == 150494725 &&
       github.actor == 'gilbertwuu' &&
       github.event.issue.title == '[P4-9c46b1] Digest panel counts are off by one' &&
+      github.event.comment.user.id == 150494725 &&
       github.run_attempt == 1
     permissions:
       contents: write
@@ -26,7 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: python
         run: |
-          M = {"title": "[P4-9c46b1] Digest panel counts are off by one", "body": "In the isolated digest preview, X shows 1 topic for 2 items and YouTube shows 0 videos for 1 item. Please fix the displayed section counts and summary. Keep empty sections, titles, order, links and images unchanged.", "repo": "gilbertwuu/Agent-Team-P4-Lab", "number": 1, "good": "ee930df731839e9903b3670285c6ab16ce66f91c471c813826ae0fbb9ffc80dd", "bad": "043a3ccccd39da96b804936d00e532a39cd9ab3120da01233f8fefbacdeba285", "file": "plugins/agent-team/skills/feishu/scripts/feishu_cards.py", "repoid": 1500807960, "end": 1797522900}
+          M = {"title": "[P4-9c46b1] Digest panel counts are off by one", "body": "In the isolated digest preview, X shows 1 topic for 2 items and YouTube shows 0 videos for 1 item. Please fix the displayed section counts and summary. Keep empty sections, titles, order, links and images unchanged.", "repo": "gilbertwuu/Agent-Team-P4-Lab", "number": 1, "good": "ee930df731839e9903b3670285c6ab16ce66f91c471c813826ae0fbb9ffc80dd", "bad": "043a3ccccd39da96b804936d00e532a39cd9ab3120da01233f8fefbacdeba285", "file": "plugins/agent-team/skills/feishu/scripts/feishu_cards.py", "repoid": 1500807960, "end": 1797525000}
           import base64, datetime, hashlib, http.client, json, os, re, sys, time
 
           def require(ok, msg):
@@ -83,9 +84,9 @@ jobs:
               with open(os.environ['GITHUB_EVENT_PATH']) as f:
                   e=json.load(f)
               job=os.environ['GITHUB_RUN_ID']
-              require(os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_REPOSITORY']==repo and e['repository']['id']==M['repoid'] and e['action']=='opened','Wrong event')
+              require(os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_REPOSITORY']==repo and e['repository']['id']==M['repoid'] and e['action']=='created' and e['comment']['user']['id']==150494725 and e['comment']['body'].strip()=='P4','Wrong event')
               def verify_issue(i):
-                  require(i['user']['id']==150494725 and i['number']==1 and i['title']==M['title'] and i['body']==M['body'] and i['state']=='open' and 'pull_request' not in i,'Not assigned test')
+                  require(i['user']['id']==150494725 and i['number']==1 and i['title']==M['title'] and i['body'].strip() in (M['body'],M['body'][:-1]) and i['state']=='open' and 'pull_request' not in i,'Not assigned test')
               verify_issue(e['issue'])
               def gh(path,method='GET',data=None):
                   return http('api.github.com',method,'/repos/'+repo+path,{'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'},data)
@@ -99,6 +100,7 @@ jobs:
               def site(path,data=None):
                   return http(host,'POST' if data else 'GET',path,{'OAI-Sites-Authorization':'Bearer '+token},data)
               payload={k:e['issue'][k] for k in ('number','title','body')}
+              payload['body']=M['body']
               receipt=site('/inbox',dict(payload,repo=repo,run=job))
               require(receipt['accepted'],'Delivery not confirmed')
               print('Owner issue delivered. Only waiting for this job receipt.',flush=True)
