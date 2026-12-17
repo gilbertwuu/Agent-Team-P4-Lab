@@ -1,0 +1,351 @@
+name: P4C continuous issue acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/p4c.yml']
+  issues:
+    types: [opened]
+permissions: {}
+jobs:
+  preflight:
+    if: github.event_name == 'push' && github.repository == 'gilbertwuu/Agent-Team-P4-Lab' && github.actor == 'gilbertwuu'
+    permissions:
+      contents: read
+      issues: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read-only transport and fixture probe
+        env:
+          LAB: ${{ secrets.P4C_783B21 }}
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          M = {"title": "[P4C-783b21] Digest preview shows the wrong headline", "body": "In the isolated digest preview, a section with multiple entries shows the last headline in its header. It should preview the first entry. Keep item order, links, images, counts and empty sections unchanged", "repo": "gilbertwuu/Agent-Team-P4-Lab", "number": 3, "good": "ee930df731839e9903b3670285c6ab16ce66f91c471c813826ae0fbb9ffc80dd", "bad": "0fbbb2acb1a213755287e076800376598dc4466348a60aead07f45830637d6ae", "file": "plugins/agent-team/skills/feishu/scripts/feishu_cards.py", "repoid": 1500807960, "end": 1797529200}
+          import base64, datetime, hashlib, json, os, re, sys, time
+
+          def require(ok, msg):
+              if not ok:
+                  raise SystemExit(msg)
+
+          def digest(b):
+              return hashlib.sha256(b).hexdigest()
+
+          def check_report(s, job, original):
+              require(s.get('closed') == 'done' and s['id']=='P4C-783b21#3' and s['run']==job,'Unexpected receipt')
+              rows=s['history']
+              require([(r['step'],r['role']) for r in rows]==[('triage','maint'),('fix','dev'),('verify','qa'),('deliver','maint')],'Incomplete handoff')
+              require(len(s['callbacks'])==4 and all(x['accepted'] for x in s['callbacks']) and sorted(x['step'] for x in s['callbacks'])==sorted(r['step'] for r in rows),'Missing event')
+              prev=s['received']
+              for row in rows:
+                  require(prev<=row['queued']<=row['claimed']<=row['returned'] and row['result']['result']=='ok','Unverified stage')
+                  prev=row['returned']
+              tri,dev,qa,final=[r['result'] for r in rows]
+              require(tri['grade']=='A' and qa['red'] is True and qa['green'] is True and len(qa['test'])>=40,'No independent evidence')
+              require(digest(original)==M['bad']==dev['before']==qa['before'],'Unexpected initial file')
+              lines=original.decode().split('\n')
+              require(lines.count(dev['old'])==1 and '\n' not in dev['replacement'],'Invalid patch')
+              lines[lines.index(dev['old'])]=dev['replacement']
+              fixed='\n'.join(lines).encode()
+              require(digest(fixed)==M['good']==dev['after']==qa['after'],'Outside approved renderer')
+              return fixed
+
+          def check_counts(code):
+              # Only execute the exact trusted public renderer after checking its digest.
+              require(digest(code)==M['good'],'Untrusted renderer')
+              scope={'__name__':'renderer'}
+              exec(compile(code, 'feishu_cards.py','exec'),scope)
+              for size in (0,1,2,4):
+                  section={'name':'Demo','unit':' topics','items':[{'title':'Entry'+str(i),'summary':'Example','links':[{'label':'Example','url':'https://example.com/post'}]} for i in range(size)],'note':'Demo'}
+                  doc={'layout':'digest','title':'Demo','lead':{'title':'Demo','summary':'Test'},'issue':'lab','period':'Today','sections':[section]}
+                  card=scope['build'](doc)
+                  panel=next(i for i in card['body']['elements'] if i['tag']=='collapsible_panel')
+                  expected=str(size)+'topics'
+                  title=panel['header']['title']['content']
+                  require(('Entry0' in title if size else 'Entry' not in title) and all('Entry'+str(i) not in title for i in range(1,size)), 'Headline regression')
+                  require(expected in panel['header']['title']['content'] and expected in card['config']['summary']['content'],'Count regression')
+
+          from http.client import HTTPSConnection
+
+          def http(host,method,path,headers,data=None):
+              conn=HTTPSConnection(host,timeout=23)
+              try:
+                  conn.request(method,path,None if data is None else json.dumps(data).encode(),{'Content-Type':'application/json','User-Agent':'P4-Integration-Lab',**headers})
+                  r=conn.getresponse()
+                  if method=='PUT' and path.endswith('/merge') and r.status in (405,409):
+                      print('Merge not ready',r.status,flush=True)
+                      return None
+                  require(r.status in (200,201,202), 'Endpoint rejected '+method+' '+str(r.status))
+                  return json.loads(r.read())
+              finally:
+                  conn.close()
+
+          def main():
+              repo=M['repo']
+              with open(os.environ['GITHUB_EVENT_PATH']) as f:
+                  e=json.load(f)
+              job=os.environ['GITHUB_RUN_ID']
+              probe=os.environ['GITHUB_EVENT_NAME']=='push'
+              if probe:
+                  require(e['ref']=='refs/heads/main' and os.environ['GITHUB_REPOSITORY']==repo and e['sender']['id']==150494725,'Wrong preflight')
+              else:
+                  require(os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_REPOSITORY']==repo and e['repository']['id']==M['repoid'] and os.environ['GITHUB_EVENT_NAME']=='issues' and e['action']=='opened' and e['sender']['id']==150494725,'Wrong event')
+              def verify_issue(i):
+                  require(i['user']['id']==150494725 and i['number']==M['number'] and i['title']==M['title'] and ' '.join(i['body'].split()) in (M['body'],M['body']+'.') and i['state']=='open' and 'pull_request' not in i,'Not assigned test')
+              if not probe: verify_issue(e['issue'])
+              def gh(path,method='GET',data=None):
+                  return http('api.github.com',method,'/repos/'+repo+path,{'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'},data)
+              head=os.environ['GITHUB_SHA']
+              def fresh():
+                  require(time.time()<M['end'] and gh('/git/ref/heads/main')['object']['sha']==head,'Expired or branch changed')
+                  verify_issue(gh('/issues/3'))
+              require(time.time()<M['end'] and gh('/git/ref/heads/main')['object']['sha']==head,'Expired or moved')
+              if not probe: fresh()
+              host,token=os.environ['LAB'].split(' ',1)
+              require(re.fullmatch(r'p35-issue-lab-2140d0c2\.[a-z0-9-]+\.chatgpt\.site',host),'Wrong destination')
+              def site(path,data=None):
+                  return http(host,'POST' if data else 'GET',path,{'OAI-Sites-Authorization':'Bearer '+token},data)
+              if probe:
+                  s=site('/status')
+                  require(s['ready'] and not s['history'] and not s.get('id'),'Seats unavailable')
+                  raw=gh('/contents/'+M['file']+'?ref='+head)
+                  require(digest(base64.b64decode(raw['content']))==M['bad'],'Fixture mismatch')
+                  print('Connected. Confirmed current head, fixture and three idle subscriptions. No dispatch.')
+                  return
+              payload={k:e['issue'][k] for k in ('number','title','body')}
+              payload['body']=M['body']
+              receipt=site('/inbox',dict(payload,repo=repo,run=job))
+              require(receipt['accepted'],'Delivery not confirmed')
+              print('Owner issue delivered. Only waiting for this job receipt.',flush=True)
+              # A single event starts each employee. The runner waits only for completion.
+              stop=min(M['end'],time.time()+1200)
+              while time.time()<stop:
+                  time.sleep(15)
+                  s=site('/status')
+                  if s.get('closed'):
+                      break
+              else:
+                  raise SystemExit('No result by deadline')
+              fresh()
+              path='/contents/'+M['file']
+              obj=gh(path+'?ref='+head)
+              fixed=check_report(s,job,base64.b64decode(obj['content']))
+              check_counts(fixed)
+              print('Verified all handoffs, exact patch and four count cases.',flush=True)
+              branch='fix/p4c-783b21'
+              gh('/git/refs','POST',{'ref':'refs/heads/'+branch,'sha':head})
+              result=gh(path,'PUT',{'branch':branch,'sha':obj['sha'],'content':base64.b64encode(fixed).decode(),'message':'Fix digest preview headline in isolated fixture'})
+              tip=result['commit']['sha']
+              require([p['sha'] for p in result['commit']['parents']]==[head],'Unexpected parent')
+              pr=gh('/pulls','POST',{'title':'Restore first-entry headline previews in the isolated digest renderer','head':branch,'base':'main','body':'Related to #3. Three private sessions triaged, fixed and independently verified this test fixture. GitHub checked the returned patch against the reference file and ran count checks. No release.'})
+              pathpr='/pulls/'+str(pr['number'])
+              require(pr['head']['sha']==tip and pr['base']['sha']==head and pr['base']['ref']=='main','Unexpected PR')
+              diff=gh(pathpr+'/files')
+              require(len(diff)==1 and diff[0]['filename']==M['file'] and diff[0]['additions']==diff[0]['deletions']==1,'Unexpected diff')
+              merged=None
+              for delay in (0,3,5,8,13,21,30):
+                  time.sleep(delay)
+                  fresh()
+                  cur=gh(pathpr)
+                  require(cur['user']['login']=='github-actions[bot]' and cur['head']['sha']==tip and cur['base']['ref']=='main' and cur['base']['sha']==head and cur['state']=='open' and not cur['draft'],'PR changed')
+                  if cur['mergeable'] is None or cur['mergeable_state']=='unknown':continue
+                  require(cur['mergeable'] and cur['mergeable_state']=='clean','Unsafe to merge')
+                  merged=gh(pathpr+'/merge','PUT',{'sha':tip,'merge_method':'merge'})
+                  if merged:break
+              require(bool(merged),'Merge timeout')
+              require(merged.get('merged'),'Merge not confirmed')
+              for delay in (0,2,4,8,10):
+                  time.sleep(delay)
+                  if gh(pathpr)['merged'] and gh('/git/ref/heads/main')['object']['sha']==merged['sha']:break
+              else:raise SystemExit('Merge not visible')
+              require(digest(base64.b64decode(gh(path+'?ref='+merged['sha'])['content']))==M['good'],'Unexpected merged content')
+              verify_issue(gh('/issues/3'))
+              require(not gh('/issues/3/comments'),'Unexpected comments')
+              msg='Fixed in #'+str(pr['number'])+' ('+merged['sha']+'). The isolated digest header now previews the first entry. Counts and ordering are preserved. Independent regression tests reproduced the bug before the patch and passed afterwards. GitHub verified the exact reference file and 0, 1, 2 and 4 entries. This change only affects the P4 lab.'
+              c=gh('/issues/3/comments','POST',{'body':msg})
+              require(c['body']==msg and c['id'],'Reply not confirmed')
+              end=gh('/issues/3','PATCH',{'state':'closed','state_reason':'completed'})
+              require(end.get('state')=='closed' and end.get('state_reason')=='completed','Issue still open')
+              print('Merged',merged['sha'],'PR',pr['number'],'comment',c['id'],'closed issue 3')
+
+          if __name__=='__main__':
+              try:
+                  main()
+              except Exception as exc:
+                  raise SystemExit('Stopped safely at line '+str(__import__('traceback').extract_tb(exc.__traceback__)[-1].lineno)+' ('+type(exc).__name__+')')
+
+  process:
+    if: >-
+      github.event_name == 'issues' &&
+      github.repository == 'gilbertwuu/Agent-Team-P4-Lab' &&
+      github.event.repository.id == 1500807960 &&
+      github.event.issue.number == 3 &&
+      github.event.issue.user.id == 150494725 &&
+      github.actor == 'gilbertwuu' &&
+      github.event.issue.title == '[P4C-783b21] Digest preview shows the wrong headline' &&
+      github.run_attempt == 1
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - name: Dispatch, verify, merge the scoped fix, reply and close
+        env:
+          LAB: ${{ secrets.P4C_783B21 }}
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          M = {"title": "[P4C-783b21] Digest preview shows the wrong headline", "body": "In the isolated digest preview, a section with multiple entries shows the last headline in its header. It should preview the first entry. Keep item order, links, images, counts and empty sections unchanged", "repo": "gilbertwuu/Agent-Team-P4-Lab", "number": 3, "good": "ee930df731839e9903b3670285c6ab16ce66f91c471c813826ae0fbb9ffc80dd", "bad": "0fbbb2acb1a213755287e076800376598dc4466348a60aead07f45830637d6ae", "file": "plugins/agent-team/skills/feishu/scripts/feishu_cards.py", "repoid": 1500807960, "end": 1797529200}
+          import base64, datetime, hashlib, json, os, re, sys, time
+
+          def require(ok, msg):
+              if not ok:
+                  raise SystemExit(msg)
+
+          def digest(b):
+              return hashlib.sha256(b).hexdigest()
+
+          def check_report(s, job, original):
+              require(s.get('closed') == 'done' and s['id']=='P4C-783b21#3' and s['run']==job,'Unexpected receipt')
+              rows=s['history']
+              require([(r['step'],r['role']) for r in rows]==[('triage','maint'),('fix','dev'),('verify','qa'),('deliver','maint')],'Incomplete handoff')
+              require(len(s['callbacks'])==4 and all(x['accepted'] for x in s['callbacks']) and sorted(x['step'] for x in s['callbacks'])==sorted(r['step'] for r in rows),'Missing event')
+              prev=s['received']
+              for row in rows:
+                  require(prev<=row['queued']<=row['claimed']<=row['returned'] and row['result']['result']=='ok','Unverified stage')
+                  prev=row['returned']
+              tri,dev,qa,final=[r['result'] for r in rows]
+              require(tri['grade']=='A' and qa['red'] is True and qa['green'] is True and len(qa['test'])>=40,'No independent evidence')
+              require(digest(original)==M['bad']==dev['before']==qa['before'],'Unexpected initial file')
+              lines=original.decode().split('\n')
+              require(lines.count(dev['old'])==1 and '\n' not in dev['replacement'],'Invalid patch')
+              lines[lines.index(dev['old'])]=dev['replacement']
+              fixed='\n'.join(lines).encode()
+              require(digest(fixed)==M['good']==dev['after']==qa['after'],'Outside approved renderer')
+              return fixed
+
+          def check_counts(code):
+              # Only execute the exact trusted public renderer after checking its digest.
+              require(digest(code)==M['good'],'Untrusted renderer')
+              scope={'__name__':'renderer'}
+              exec(compile(code, 'feishu_cards.py','exec'),scope)
+              for size in (0,1,2,4):
+                  section={'name':'Demo','unit':' topics','items':[{'title':'Entry'+str(i),'summary':'Example','links':[{'label':'Example','url':'https://example.com/post'}]} for i in range(size)],'note':'Demo'}
+                  doc={'layout':'digest','title':'Demo','lead':{'title':'Demo','summary':'Test'},'issue':'lab','period':'Today','sections':[section]}
+                  card=scope['build'](doc)
+                  panel=next(i for i in card['body']['elements'] if i['tag']=='collapsible_panel')
+                  expected=str(size)+'topics'
+                  title=panel['header']['title']['content']
+                  require(('Entry0' in title if size else 'Entry' not in title) and all('Entry'+str(i) not in title for i in range(1,size)), 'Headline regression')
+                  require(expected in panel['header']['title']['content'] and expected in card['config']['summary']['content'],'Count regression')
+
+          from http.client import HTTPSConnection
+
+          def http(host,method,path,headers,data=None):
+              conn=HTTPSConnection(host,timeout=23)
+              try:
+                  conn.request(method,path,None if data is None else json.dumps(data).encode(),{'Content-Type':'application/json','User-Agent':'P4-Integration-Lab',**headers})
+                  r=conn.getresponse()
+                  if method=='PUT' and path.endswith('/merge') and r.status in (405,409):
+                      print('Merge not ready',r.status,flush=True)
+                      return None
+                  require(r.status in (200,201,202), 'Endpoint rejected '+method+' '+str(r.status))
+                  return json.loads(r.read())
+              finally:
+                  conn.close()
+
+          def main():
+              repo=M['repo']
+              with open(os.environ['GITHUB_EVENT_PATH']) as f:
+                  e=json.load(f)
+              job=os.environ['GITHUB_RUN_ID']
+              probe=os.environ['GITHUB_EVENT_NAME']=='push'
+              if probe:
+                  require(e['ref']=='refs/heads/main' and os.environ['GITHUB_REPOSITORY']==repo and e['sender']['id']==150494725,'Wrong preflight')
+              else:
+                  require(os.environ['GITHUB_RUN_ATTEMPT']=='1' and os.environ['GITHUB_REPOSITORY']==repo and e['repository']['id']==M['repoid'] and os.environ['GITHUB_EVENT_NAME']=='issues' and e['action']=='opened' and e['sender']['id']==150494725,'Wrong event')
+              def verify_issue(i):
+                  require(i['user']['id']==150494725 and i['number']==M['number'] and i['title']==M['title'] and ' '.join(i['body'].split()) in (M['body'],M['body']+'.') and i['state']=='open' and 'pull_request' not in i,'Not assigned test')
+              if not probe: verify_issue(e['issue'])
+              def gh(path,method='GET',data=None):
+                  return http('api.github.com',method,'/repos/'+repo+path,{'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'},data)
+              head=os.environ['GITHUB_SHA']
+              def fresh():
+                  require(time.time()<M['end'] and gh('/git/ref/heads/main')['object']['sha']==head,'Expired or branch changed')
+                  verify_issue(gh('/issues/3'))
+              require(time.time()<M['end'] and gh('/git/ref/heads/main')['object']['sha']==head,'Expired or moved')
+              if not probe: fresh()
+              host,token=os.environ['LAB'].split(' ',1)
+              require(re.fullmatch(r'p35-issue-lab-2140d0c2\.[a-z0-9-]+\.chatgpt\.site',host),'Wrong destination')
+              def site(path,data=None):
+                  return http(host,'POST' if data else 'GET',path,{'OAI-Sites-Authorization':'Bearer '+token},data)
+              if probe:
+                  s=site('/status')
+                  require(s['ready'] and not s['history'] and not s.get('id'),'Seats unavailable')
+                  raw=gh('/contents/'+M['file']+'?ref='+head)
+                  require(digest(base64.b64decode(raw['content']))==M['bad'],'Fixture mismatch')
+                  print('Connected. Confirmed current head, fixture and three idle subscriptions. No dispatch.')
+                  return
+              payload={k:e['issue'][k] for k in ('number','title','body')}
+              payload['body']=M['body']
+              receipt=site('/inbox',dict(payload,repo=repo,run=job))
+              require(receipt['accepted'],'Delivery not confirmed')
+              print('Owner issue delivered. Only waiting for this job receipt.',flush=True)
+              # A single event starts each employee. The runner waits only for completion.
+              stop=min(M['end'],time.time()+1200)
+              while time.time()<stop:
+                  time.sleep(15)
+                  s=site('/status')
+                  if s.get('closed'):
+                      break
+              else:
+                  raise SystemExit('No result by deadline')
+              fresh()
+              path='/contents/'+M['file']
+              obj=gh(path+'?ref='+head)
+              fixed=check_report(s,job,base64.b64decode(obj['content']))
+              check_counts(fixed)
+              print('Verified all handoffs, exact patch and four count cases.',flush=True)
+              branch='fix/p4c-783b21'
+              gh('/git/refs','POST',{'ref':'refs/heads/'+branch,'sha':head})
+              result=gh(path,'PUT',{'branch':branch,'sha':obj['sha'],'content':base64.b64encode(fixed).decode(),'message':'Fix digest preview headline in isolated fixture'})
+              tip=result['commit']['sha']
+              require([p['sha'] for p in result['commit']['parents']]==[head],'Unexpected parent')
+              pr=gh('/pulls','POST',{'title':'Restore first-entry headline previews in the isolated digest renderer','head':branch,'base':'main','body':'Related to #3. Three private sessions triaged, fixed and independently verified this test fixture. GitHub checked the returned patch against the reference file and ran count checks. No release.'})
+              pathpr='/pulls/'+str(pr['number'])
+              require(pr['head']['sha']==tip and pr['base']['sha']==head and pr['base']['ref']=='main','Unexpected PR')
+              diff=gh(pathpr+'/files')
+              require(len(diff)==1 and diff[0]['filename']==M['file'] and diff[0]['additions']==diff[0]['deletions']==1,'Unexpected diff')
+              merged=None
+              for delay in (0,3,5,8,13,21,30):
+                  time.sleep(delay)
+                  fresh()
+                  cur=gh(pathpr)
+                  require(cur['user']['login']=='github-actions[bot]' and cur['head']['sha']==tip and cur['base']['ref']=='main' and cur['base']['sha']==head and cur['state']=='open' and not cur['draft'],'PR changed')
+                  if cur['mergeable'] is None or cur['mergeable_state']=='unknown':continue
+                  require(cur['mergeable'] and cur['mergeable_state']=='clean','Unsafe to merge')
+                  merged=gh(pathpr+'/merge','PUT',{'sha':tip,'merge_method':'merge'})
+                  if merged:break
+              require(bool(merged),'Merge timeout')
+              require(merged.get('merged'),'Merge not confirmed')
+              for delay in (0,2,4,8,10):
+                  time.sleep(delay)
+                  if gh(pathpr)['merged'] and gh('/git/ref/heads/main')['object']['sha']==merged['sha']:break
+              else:raise SystemExit('Merge not visible')
+              require(digest(base64.b64decode(gh(path+'?ref='+merged['sha'])['content']))==M['good'],'Unexpected merged content')
+              verify_issue(gh('/issues/3'))
+              require(not gh('/issues/3/comments'),'Unexpected comments')
+              msg='Fixed in #'+str(pr['number'])+' ('+merged['sha']+'). The isolated digest header now previews the first entry. Counts and ordering are preserved. Independent regression tests reproduced the bug before the patch and passed afterwards. GitHub verified the exact reference file and 0, 1, 2 and 4 entries. This change only affects the P4 lab.'
+              c=gh('/issues/3/comments','POST',{'body':msg})
+              require(c['body']==msg and c['id'],'Reply not confirmed')
+              end=gh('/issues/3','PATCH',{'state':'closed','state_reason':'completed'})
+              require(end.get('state')=='closed' and end.get('state_reason')=='completed','Issue still open')
+              print('Merged',merged['sha'],'PR',pr['number'],'comment',c['id'],'closed issue 3')
+
+          if __name__=='__main__':
+              try:
+                  main()
+              except Exception as exc:
+                  raise SystemExit('Stopped safely at line '+str(__import__('traceback').extract_tb(exc.__traceback__)[-1].lineno)+' ('+type(exc).__name__+')')
