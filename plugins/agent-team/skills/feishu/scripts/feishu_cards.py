@@ -84,7 +84,7 @@ def digest(data, issue, images):
         if name in seen:
             raise ValueError("板块名称重复")
         seen.add(name)
-        count = str(len(items[1:])) + safe(section["unit"])
+        count = str(len(items)) + safe(section["unit"])
         counts.append(name + " " + count)
         heading = "**"+name+"**  "+grey("· "+count)
         blocks = []
