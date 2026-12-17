@@ -1,0 +1,76 @@
+{
+  "layout": "digest",
+  "issue": "sample-01",
+  "title": "✦  每日速览 · 6 月 18 日 【示例】",
+  "period": "过去 24 小时 · 截至北京时间 06-18 07:50",
+  "lead": {
+    "title": "多人同时改代码，谁来合并？",
+    "summary": "两场演示分别介绍了怎样划分任务、怎样安排代码评审。"
+  },
+  "qa": false,
+  "sections": [
+    {
+      "name": "X 热点榜",
+      "unit": "个话题",
+      "note": "按赞、转发、回复和引用合计排序。公开页面可能有遗漏。",
+      "items": [
+        {
+          "title": "团队公布分工流程",
+          "metric": "1,230 次互动",
+          "summary": "每项修改由一名负责人验收。",
+          "details": "@sample　赞 900　转发 120　回复 180　引用 30",
+          "links": [
+            {
+              "label": "原帖 06-18 06:20",
+              "url": "https://example.org/posts/1"
+            },
+            {
+              "label": "补充 06-18 06:40",
+              "url": "https://example.org/posts/2"
+            }
+          ]
+        },
+        {
+          "title": "并行开发如何减少冲突",
+          "metric": "960 次互动",
+          "summary": "团队在分配任务前先划分各自负责的文件。",
+          "details": "@demo　赞 800　转发 90　回复 50　引用 20",
+          "links": [
+            {
+              "label": "原帖 06-17 20:00",
+              "url": "https://example.org/posts/3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "YouTube",
+      "unit": "条视频",
+      "note": "按累计播放量排序。摘要来自公开简介。",
+      "items": [
+        {
+          "title": "演示如何在团队里分配代码评审",
+          "metric": "3,240 次播放",
+          "summary": "演示从提交修改到指定评审人的过程。",
+          "links": [
+            {
+              "label": "示例频道 06-17 21:00",
+              "url": "https://example.org/watch/1"
+            },
+            {
+              "label": "同题文章",
+              "url": "https://example.org/articles/1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Substack",
+      "unit": "篇文章",
+      "note": "按首发时间排序。1 篇同题文章已并入视频，原链已保留。",
+      "items": []
+    }
+  ]
+}
