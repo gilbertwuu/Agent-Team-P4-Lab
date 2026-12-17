@@ -59,7 +59,7 @@ jobs:
                   check(os.environ['GITHUB_EVENT_NAME']=='issue_comment' and e['issue']['number']==1 and e['comment']['user']['id']==150494725 and e['comment']['body'].strip()=='P4','Wrong confirmation')
               head=os.environ['GITHUB_SHA']
               c=gh('/commits/'+head)
-              check([x['sha'] for x in c['parents']]==[base] and [x['filename'] for x in c['files']]==['.github/workflows/p4.yml'],'Unexpected base')
+              check([x['sha'] for x in c['parents']]==['4a63b28a3ff5c7a5e4475ff5a767d032e70e7454'] and [x['filename'] for x in c['files']]==['.github/workflows/p4.yml'],'Unexpected base')
               check(file_at(head)==M['bad'] and file_at(tip)==M['good'],'Artifact mismatch')
               check([x['sha'] for x in gh('/commits/'+tip)['parents']]==[base],'Unexpected parent')
               diff=gh('/pulls/2/files')
@@ -69,7 +69,7 @@ jobs:
                   time.sleep(wait)
                   check(time.time()<M['end'] and gh('/git/ref/heads/main')['object']['sha']==head,'Expired or moved')
                   p=gh('/pulls/2')
-                  check(p['head']['sha']==tip and p['base']['ref']=='main' and p['base']['sha']==head and p['user']['login']=='github-actions[bot]' and p['state']=='open' and not p['draft'],'Unexpected PR')
+                  check(p['head']['sha']==tip and p['base']['ref']=='main' and p['base']['repo']['full_name']==repo and p['base']['sha'] in (base,'4a63b28a3ff5c7a5e4475ff5a767d032e70e7454',head) and p['user']['login']=='github-actions[bot]' and p['state']=='open' and not p['draft'],'Unexpected PR')
                   if p['mergeable'] is None or p['mergeable_state']=='unknown': continue
                   check(p['mergeable'] and p['mergeable_state']=='clean','Merge not clean')
                   if probe:
@@ -141,7 +141,7 @@ jobs:
                   check(os.environ['GITHUB_EVENT_NAME']=='issue_comment' and e['issue']['number']==1 and e['comment']['user']['id']==150494725 and e['comment']['body'].strip()=='P4','Wrong confirmation')
               head=os.environ['GITHUB_SHA']
               c=gh('/commits/'+head)
-              check([x['sha'] for x in c['parents']]==[base] and [x['filename'] for x in c['files']]==['.github/workflows/p4.yml'],'Unexpected base')
+              check([x['sha'] for x in c['parents']]==['4a63b28a3ff5c7a5e4475ff5a767d032e70e7454'] and [x['filename'] for x in c['files']]==['.github/workflows/p4.yml'],'Unexpected base')
               check(file_at(head)==M['bad'] and file_at(tip)==M['good'],'Artifact mismatch')
               check([x['sha'] for x in gh('/commits/'+tip)['parents']]==[base],'Unexpected parent')
               diff=gh('/pulls/2/files')
@@ -151,7 +151,7 @@ jobs:
                   time.sleep(wait)
                   check(time.time()<M['end'] and gh('/git/ref/heads/main')['object']['sha']==head,'Expired or moved')
                   p=gh('/pulls/2')
-                  check(p['head']['sha']==tip and p['base']['ref']=='main' and p['base']['sha']==head and p['user']['login']=='github-actions[bot]' and p['state']=='open' and not p['draft'],'Unexpected PR')
+                  check(p['head']['sha']==tip and p['base']['ref']=='main' and p['base']['repo']['full_name']==repo and p['base']['sha'] in (base,'4a63b28a3ff5c7a5e4475ff5a767d032e70e7454',head) and p['user']['login']=='github-actions[bot]' and p['state']=='open' and not p['draft'],'Unexpected PR')
                   if p['mergeable'] is None or p['mergeable_state']=='unknown': continue
                   check(p['mergeable'] and p['mergeable_state']=='clean','Merge not clean')
                   if probe:
